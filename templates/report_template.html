@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ title }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f5f7fa;
+            padding: 20px;
+        }
+        .report-card {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            padding: 24px;
+            margin-bottom: 20px;
+        }
+        .header-title {
+            color: #2c5282;
+            border-bottom: 3px solid #3182ce;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+        .stat-box {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 8px;
+            padding: 15px;
+            text-align: center;
+        }
+        .stat-box.success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+        .stat-box.info {
+            background: linear-gradient(135deg, #0c3483 0%, #a2b6df 100%);
+        }
+        .stat-value {
+            font-size: 28px;
+            font-weight: bold;
+        }
+        .stat-label {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+        .case-card {
+            border-left: 4px solid #3182ce;
+            background: #f8fafc;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 4px;
+        }
+        .case-card.high {
+            border-left-color: #38a169;
+        }
+        .case-card.medium {
+            border-left-color: #d69e2e;
+        }
+        .similarity-badge {
+            font-size: 18px;
+            font-weight: bold;
+        }
+        .symptom-tag {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            margin: 2px;
+        }
+        .symptom-matched {
+            background-color: #c6f6d5;
+            color: #22543d;
+        }
+        .symptom-unmatched {
+            background-color: #fed7d7;
+            color: #822727;
+        }
+        .disposal-step {
+            padding: 6px 12px;
+            background: #e2e8f0;
+            border-radius: 4px;
+            margin: 4px 0;
+            font-size: 13px;
+        }
+        table thead th {
+            background-color: #2d3748;
+            color: white;
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container-fluid" style="max-width: 1200px; margin: 0 auto;">
+        <!-- 标题 -->
+        <div class="report-card">
+            <h2 class="header-title">{{ title }}</h2>
+            <div class="text-muted" style="font-size: 12px;">
+                生成时间: {{ timestamp }}
+            </div>
+        </div>
+
+        <!-- 患者信息与预测 -->
+        <div class="row">
+            <div class="col-md-4">
+                <div class="report-card">
+                    <h5 class="text-muted mb-3">患者信息</h5>
+                    <div class="stat-box">
+                        <div class="stat-value">{{ patient_id }}</div>
+                        <div class="stat-label">患者ID</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="report-card">
+                    <h5 class="text-muted mb-3">反应类型预测</h5>
+                    <div class="stat-box success">
+                        <div class="stat-value">{{ predicted_type }}</div>
+                        <div class="stat-label">置信度: {{ "%.1f"|format(predicted_confidence * 100) }}%</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="report-card">
+                    <h5 class="text-muted mb-3">搜索统计</h5>
+                    <div class="stat-box info">
+                        <div class="stat-value">{{ result_count }}</div>
+                        <div class="stat-label">相似案例 (共 {{ total_cases }} 条)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 图表区域 -->
+        <div class="row">
+            <div class="col-md-6">
+                <div class="report-card">
+                    <h5 class="mb-3">反应类型分布</h5>
+                    <div class="chart-container">
+                        <canvas id="reactionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="report-card">
+                    <h5 class="mb-3">相似度排名</h5>
+                    <div class="chart-container">
+                        <canvas id="similarityChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 症状匹配热力图 -->
+        <div class="report-card">
+            <h5 class="mb-3">症状匹配热力图</h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered">
+                    <thead>
+                        <tr>
+                            <th>症状</th>
+                            {% for case in case_data %}
+                            <th>{{ case.case_id }}<br><small>{{ "%.2f"|format(case.similarity) }}</small></th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for symptom, scores in symptom_matrix.items() %}
+                        <tr>
+                            <td><strong>{{ symptom }}</strong></td>
+                            {% for score in scores %}
+                            <td style="background-color: {% if score == 1 %}#c6f6d5{% elif score == 0 %}#fed7d7{% else %}#f7fafc{% endif %}; text-align: center;">
+                                {% if score == 1 %}✓{% elif score == 0 %}✗{% else %}—{% endif %}
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="mt-2" style="font-size: 12px; color: #718096;">
+                <span style="background:#c6f6d5; padding:2px 8px; border-radius:4px;">✓ 匹配</span>
+                <span style="background:#fed7d7; padding:2px 8px; border-radius:4px; margin-left:8px;">✗ 不匹配</span>
+                <span style="background:#f7fafc; padding:2px 8px; border-radius:4px; margin-left:8px;">— 不相关</span>
+            </div>
+        </div>
+
+        <!-- 相似案例详情 -->
+        <div class="report-card">
+            <h5 class="mb-3">相似案例详情</h5>
+            {% for case in case_data %}
+            <div class="case-card {% if case.similarity >= 0.9 %}high{% elif case.similarity >= 0.7 %}medium{% endif %}">
+                <div class="row">
+                    <div class="col-md-2">
+                        <div class="similarity-badge" style="color: {% if case.similarity >= 0.9 %}#38a169{% elif case.similarity >= 0.7 %}#d69e2e{% else %}#e53e3e{% endif %};">
+                            {{ "%.2f"|format(case.similarity) }}
+                        </div>
+                        <div class="text-muted" style="font-size:11px;">相似度</div>
+                    </div>
+                    <div class="col-md-3">
+                        <strong>{{ case.case_id }}</strong><br>
+                        <span class="badge bg-secondary">{{ case.reaction_type }}</span>
+                        <span class="badge bg-info" style="margin-left:4px;">{{ case.outcome }}</span>
+                    </div>
+                    <div class="col-md-3">
+                        <div style="font-size:12px; color:#718096;">
+                            <div>发病: 输血后 {{ case.onset_minutes }} 分钟</div>
+                            <div>制品: {{ case.blood_product }}</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div style="font-size:12px;">
+                            <strong>匹配症状:</strong>
+                            {% for s in case.matched_symptoms %}
+                            <span class="symptom-tag symptom-matched">{{ s }}</span>
+                            {% endfor %}
+                            {% if not case.matched_symptoms %}<span class="text-muted">无</span>{% endif %}
+                        </div>
+                        <div style="font-size:12px; margin-top:4px;">
+                            <strong>不匹配:</strong>
+                            {% for s in case.unmatched_symptoms %}
+                            <span class="symptom-tag symptom-unmatched">{{ s }}</span>
+                            {% endfor %}
+                            {% if not case.unmatched_symptoms %}<span class="text-muted">无</span>{% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% if case.disposal_steps %}
+                <div class="mt-2" style="font-size:12px;">
+                    <strong>处置建议:</strong>
+                    <div class="row" style="margin-top:4px;">
+                        {% for step in case.disposal_steps[:4] %}
+                        <div class="col-md-6">
+                            <div class="disposal-step">{{ loop.index }}. {{ step }}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <script>
+        // 反应类型分布饼图
+        const reactionCtx = document.getElementById('reactionChart').getContext('2d');
+        new Chart(reactionCtx, {
+            type: 'pie',
+            data: {
+                labels: {{ reaction_dist.keys() | list | tojson }},
+                datasets: [{
+                    data: {{ reaction_dist.values() | list | tojson }},
+                    backgroundColor: [
+                        'rgba(54, 162, 235, 0.8)',
+                        'rgba(255, 99, 132, 0.8)',
+                        'rgba(255, 206, 86, 0.8)',
+                        'rgba(75, 192, 192, 0.8)'
+                    ]
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false
+            }
+        });
+
+        // 相似度条形图
+        const simCtx = document.getElementById('similarityChart').getContext('2d');
+        new Chart(simCtx, {
+            type: 'bar',
+            data: {
+                labels: {{ case_data | map(attribute='case_id') | list | tojson }},
+                datasets: [{
+                    label: '相似度',
+                    data: {{ similarity_data }},
+                    backgroundColor: similarity_data.map(v =>
+                        v >= 0.9 ? 'rgba(56, 161, 105, 0.8)' :
+                        v >= 0.7 ? 'rgba(214, 158, 46, 0.8)' :
+                        'rgba(229, 62, 62, 0.8)'
+                    )
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 1.0
+                    }
+                }
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,165 @@
+# 输血反应相似性搜索系统配置文件
+# transfusion-reaction-similarity-search/config.yaml
+
+# 症状类型定义（8维向量对应）
+symptom_types:
+  - id: "CHILLS"
+    name: "寒战"
+    description: "寒战或发抖"
+    default_weight: 1.0
+  - id: "FEVER"
+    name: "发热"
+    description: "体温升高或发热感"
+    default_weight: 1.0
+  - id: "RASH"
+    name: "皮疹"
+    description: "皮肤皮疹或荨麻疹"
+    default_weight: 1.0
+  - id: "BP_CHANGE"
+    name: "血压变化"
+    description: "血压下降或升高"
+    default_weight: 1.2
+  - id: "HR_CHANGE"
+    name: "心率变化"
+    description: "心率加快或减慢"
+    default_weight: 1.0
+  - id: "DYSPNEA"
+    name: "呼吸困难"
+    description: "呼吸困难或喘息"
+    default_weight: 1.3
+  - id: "NAUSEA"
+    name: "恶心呕吐"
+    description: "恶心或呕吐"
+    default_weight: 0.8
+  - id: "DARK_URINE"
+    name: "尿色深"
+    description: "尿液颜色加深（茶色或酱油色）"
+    default_weight: 1.2
+
+# 严重程度等级
+severity_levels:
+  - id: "LIGHT"
+    name: "轻度"
+    weight_multiplier: 0.5
+  - id: "MODERATE"
+    name: "中度"
+    weight_multiplier: 1.0
+  - id: "SEVERE"
+    name: "重度"
+    weight_multiplier: 1.5
+
+# 反应类型分类规则
+reaction_type_rules:
+  # 溶血性反应三联征：尿色深 + 血压下降 + 寒战
+  HEMOLYTIC:
+    required_symptoms: ["DARK_URINE", "BP_CHANGE", "CHILLS"]
+    min_match: 3
+    description: "溶血性输血反应"
+    priority: 1
+
+  # 过敏性反应三联征：皮疹 + 荨麻疹 + 呼吸困难
+  ALLERGIC:
+    required_symptoms: ["RASH", "DYSPNEA"]
+    min_match: 2
+    description: "过敏性输血反应"
+    priority: 2
+
+  # 发热性反应：发热 + 寒战，无皮疹无尿色深
+  FEBRILE:
+    required_symptoms: ["FEVER", "CHILLS"]
+    excluded_symptoms: ["RASH", "DARK_URINE"]
+    min_match: 2
+    description: "发热性输血反应"
+    priority: 3
+
+  # 其他类型
+  OTHER:
+    required_symptoms: []
+    description: "其他类型输血反应"
+    priority: 99
+
+# 反应类型置信度计算
+confidence_weights:
+  exact_match: 1.0      # 症状完全匹配
+  partial_match: 0.7    # 部分匹配
+  severity_boost: 0.1   # 严重程度加权
+
+# CBR 检索配置
+cbr:
+  # 相似度度量方式：cosine（余弦相似度）
+  similarity_metric: "cosine"
+
+  # 相似度阈值（默认0.7）
+  # 低于此阈值的相似案例将被过滤
+  default_threshold: 0.7
+
+  # Top-K 检索数量（默认5）
+  default_top_k: 5
+
+  # 最大返回结果数
+  max_results: 20
+
+  # 相似度计算权重
+  weights:
+    symptom_match: 0.7    # 症状匹配权重
+    outcome_match: 0.2    # 预后匹配权重
+    time_match: 0.1       # 时间窗口权重
+
+# 向量引擎配置
+vector:
+  # 向量维度（与症状类型数量一致）
+  dimension: 8
+
+  # 归一化方式：l2
+  normalization: "l2"
+
+  # 是否启用严重程度加权
+  use_severity_weighting: true
+
+# 报告配置
+report:
+  # 文本报告配置
+  text:
+    # 是否显示详细匹配解释
+    show_match_explanation: true
+    # 是否显示处置建议
+    show_disposal_steps: true
+    # 相似度分数显示小数位
+    decimal_places: 2
+
+  # HTML报告配置
+  html:
+    # 图表配色方案
+    chart_colors:
+      - "#4A90E2"
+      - "#50C878"
+      - "#FF6B6B"
+      - "#FFD93D"
+    # 是否启用交互式图表
+    interactive_charts: true
+
+# 数据配置
+data:
+  # 历史案例数据路径
+  reaction_cases_path: "data/reaction_cases.json"
+
+  # 示例患者数据路径
+  sample_patient_path: "data/sample_patient.json"
+
+  # 模拟数据生成配置
+  simulation:
+    # 默认生成的案例数量
+    default_case_count: 100
+    # 各反应类型分布（近似均匀）
+    type_distribution:
+      ALLERGIC: 0.25
+      HEMOLYTIC: 0.25
+      FEBRILE: 0.25
+      OTHER: 0.25
+
+# 日志配置
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  file: "logs/transfusion_search.log"
+  format: "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"
